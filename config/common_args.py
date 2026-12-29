@@ -178,6 +178,7 @@ def _resolve_method_flags(args):
     if args.IA or args.aligned_ratio == 0.15:
         args.sub_method = "score"
         args.subsub_method = "isadre"
+        args.SAI = True
 
     # Energy modeling
     args.joint = False if args.energy else args.joint

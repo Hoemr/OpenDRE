@@ -411,9 +411,9 @@ class ScoreMatchingTrainStepFn(nn.Module):
             target_cond_time_score = self.path.get_score_target(t, x0, x1, x0_norm_sq, x1_norm_sq, x0x1_norm_sq, alpha_t, beta_t, d_alpha_dt, d_beta_dt, dim)
 
             lambda_t_time = self._weight_fn(time_score_var)
-            self.path.set_z()
 
         score_t = self._compute_scores(score_model, x0, x1, t, xt, l)
+        self.path.set_z()  # The SAI velocity uses the same noise as the bridge sample.
         fk_xt = score_model.get_fk_reg() if hasattr(score_model, 'get_fk_reg') else None 
         assert score_t.ndim <= 2, "score_t should be at most 2D"
         score_t = score_t[(...,) + (None,) * (x0.ndim - score_t.ndim)]
@@ -443,9 +443,9 @@ class ScoreMatchingTrainStepFn(nn.Module):
             target_cond_time_score, target_cond_data_score = self.path.get_score_target(t, x0, x1, x0_norm_sq, x1_norm_sq, x0x1_norm_sq, alpha_t, beta_t, d_alpha_dt, d_beta_dt, dim)
 
             lambda_t_time, lambda_t_data = self._weight_fn(time_score_var, data_score_var)
-            self.path.set_z()
-        
-        score_x, score_t= self._compute_scores(score_model, x0, x1, t, xt, l)
+
+        score_x, score_t = self._compute_scores(score_model, x0, x1, t, xt, l)
+        self.path.set_z()
         fk_xt = score_model.get_fk_reg() if hasattr(score_model, 'get_fk_reg') else None 
         assert score_t.ndim <= 2, "score_t should be at most 2D"
         score_t = score_t[(...,) + (None,) * (x0.ndim - score_t.ndim)]

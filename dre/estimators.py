@@ -34,30 +34,31 @@ def secant_to_tangent(u_theta, xt, dx_dt, l, t, joint=False):
     Compute tangent function s_t(xt,t) from secant model u_theta using Secant Alignment Identity (SAI)
     
     Args:
-        u_theta: Secant model (input: xt, s, t → output: u(xt,s,t))
+        u_theta: Secant model called as u_theta(t, xt, l)
         xt: Interpolated points [batch, dim]
         dx_dt: Derivative of xt w.r.t. t [batch, dim]
         l: Start times [batch, 1] 
         t: End times [batch, 1]
     
     Returns:
-        s_t: Tangent function values [batch, 1]
+        Tangent values [batch, 1], or (spatial score, tangent) in joint mode.
     
     Math:
         s_t(xt,t) = u(xt,l,t) + (t-l) * [ (dx_t/dt)·∂u/∂x + (dt/dt)·∂u/∂t + (dl/dt)·∂u/∂l ]
     """
-    # Forward pass through secant model
+    # Differentiate the same forward pass used for the loss, holding l fixed.
+    output, derivative = jvp(
+        u_theta,
+        inputs=(t, xt, l),
+        v=(torch.ones_like(t), dx_dt, torch.zeros_like(l)),
+        create_graph=True,
+    )
     if joint:
-        s_x, u = u_theta(t, xt, l) # [batch, 1]
+        s_x, u = output
+        _, dudt = derivative
     else:
-        u = u_theta(t, xt, l)  # [batch, 1]
-    
-    # Compute Jacobian components, [batch, dim], [batch, 1], [batch, 1]
-    _, dudt = jvp(lambda xt, l, t: u, 
-                  inputs=(xt, l, t),
-                  v=(dx_dt, torch.zeros_like(l), torch.ones_like(t)),
-                  create_graph=True)
-    
+        u, dudt = output, derivative
+
     # Apply Secant Alignment Identity
     s_t = u + stopgrad(torch.clamp(t - l, min=0.0, max=1.0) * dudt)
 
