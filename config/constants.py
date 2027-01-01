@@ -26,5 +26,5 @@ DATASET_DIMS = {
     # Change Point Detection Datasets
     'cpd_text': 20, 'cpd_creditcard': 4,
     # Mutual Information Datasets
-    'diag_multi_gauss': 2, 'half_cube_map': 2,
+    'half_cube_map': 2,
 }

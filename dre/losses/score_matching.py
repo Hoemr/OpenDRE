@@ -27,7 +27,7 @@ class TimeSampler(nn.Module):
         self.device = device
         self.aligned_ratio = aligned_ratio
         self.use_interval_annealing = use_interval_annealing
-        self.annealing_total_steps = float(annealing_total_steps)
+        self.annealing_total_steps = max(1, annealing_total_steps)
         self.annealing_initial_width = annealing_initial_width
         self.tangent_start_step = annealing_total_steps * 0.2
         self.final_aligned_ratio = 1.0 - final_tangent_ratio

@@ -2,16 +2,79 @@ import sys
 import unittest
 from unittest.mock import patch
 
+import numpy as np
 import torch
 
 from config import parse_args
-from dre.estimators import secant_to_tangent
+from dre.estimators import get_density_ratio_fn, secant_to_tangent
 from dre.losses.score_matching import ScoreMatchingTrainStepFn
 from dre.path.path_base import InterpXt
+from dre_utils.data_utils import generate_MI_data
 from nn_models.tabular_models import JointScoreModel
 
 
 class SecantTests(unittest.TestCase):
+    def test_block_gaussian_dimensions(self):
+        argv = ["main.py", "fdiv_estimation", "--subtask", "mutual_information",
+                "--data", "diag_multi_gauss", "--subsub_method", "isadre"]
+        with patch.object(sys, "argv", argv):
+            self.assertEqual(parse_args().d, 2)
+        for d in (40, 80, 120, 160):
+            with self.subTest(d=d), patch.object(sys, "argv", argv + ["--d", str(d)]):
+                args = parse_args()
+                self.assertEqual(args.d, d)
+                joint, product, mi = generate_MI_data(
+                    args.rho, batch_size=8, batch_num=1, d=args.d, data_type=args.data,
+                    rng=np.random.RandomState(42))
+                self.assertEqual(joint.shape, (8, d))
+                self.assertEqual(product.shape, joint.shape)
+                self.assertEqual(mi.item(), d / 4)
+        for d in ("0", "-2", "41"):
+            with patch.object(sys, "argv", argv + ["--d", d]):
+                with self.assertRaisesRegex(ValueError, "positive even"):
+                    parse_args()
+
+    def test_secant_partition_covers_endpoints(self):
+        argv = ["main.py", "fdiv_estimation", "--subsub_method", "isadre", "--eps", "0.01"]
+        with patch.object(sys, "argv", argv):
+            args = parse_args()
+        estimate = get_density_ratio_fn(InterpXt(args), args)
+        for joint, n in ((True, 3), (False, 1)):
+            x = torch.arange(1., n + 1).reshape(n, 1)
+            for steps in (1, 2, 5, 50):
+                intervals = []
+
+                def model(t, point, left):
+                    intervals.append((left[0].item(), t[0].item()))
+                    # Exact secant of point * t**2.
+                    score = point * (t + left)
+                    return (point, score) if joint else score
+
+                values, nfe = estimate(model, x, joint=joint, steps=steps)
+                self.assertEqual((nfe, len(intervals)), (steps, steps))
+                self.assertEqual((intervals[0][0], intervals[-1][1]), (0., 1.))
+                self.assertTrue(all(a[1] == b[0] for a, b in zip(intervals, intervals[1:])))
+                torch.testing.assert_close(values, x[:, 0])
+
+    def test_one_update_isa_training(self):
+        argv = ["main.py", "fdiv_estimation", "--subtask", "mutual_information",
+                "--data", "diag_multi_gauss", "--d", "40", "--epochs", "1",
+                "--subsub_method", "isadre", "--joint", "False", "--condition", "True",
+                "--t_mode", "IS", "--path_type", "linear"]
+        with patch.object(sys, "argv", argv):
+            args = parse_args()
+        args.device = "cpu"
+        path = InterpXt(args)
+        step = ScoreMatchingTrainStepFn(args, path)
+        net = JointScoreModel(args.d, [8], embed_dim=8, args=args, path=path)
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(42)
+            loss = step(net, (torch.randn(8, args.d), torch.randn(8, args.d)))["loss"]
+        self.assertTrue(torch.isfinite(loss))
+        loss.backward()
+        for param in net.time_fusion.parameters():
+            self.assertTrue(torch.isfinite(param.grad).all())
+
     def test_direction_and_stop_gradient(self):
         x = torch.tensor([[1., 2.], [-1., 3.]])
         velocity = torch.tensor([[4., -1.], [2., 1.]])

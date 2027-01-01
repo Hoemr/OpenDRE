@@ -67,6 +67,24 @@ python main.py fdiv_estimation --subtask mutual_information --data gauss \
 
 Use 0.511 nats as the population reference when interpreting the estimate. See the [Gaussian data generator](dre_utils/data_utils.py) for the sampling procedure and the reference calculation.
 
+### ISA-DRE on paired Gaussians
+
+Run the following short example from the repository root to exercise conditional time-score training, variance-based importance sampling (`IS`), and interval annealing. Two epochs check the training path. They do not establish estimation accuracy.
+
+```bash
+python main.py fdiv_estimation --subtask mutual_information \
+  --data diag_multi_gauss --d 40 --subsub_method isadre \
+  --joint False --condition True --t_mode IS --path_type linear \
+  --batch_size 32 --test_batch_size 64 --epochs 2 --auxiliary_loss
+python -m unittest discover -s tests -p test_secant.py -v
+```
+
+Here `--auxiliary_loss` disables the optional Bregman loss. Add `--bridge --gamma_t 0.4 --sample_noise_std 0.005` for DDBI. These two parameters are the variance coefficients $\gamma^2$ and $\varepsilon$.
+
+For `diag_multi_gauss`, `--d` is the total number of coordinates and must be positive and even. The [generator](dre_utils/data_utils.py) sets the correlation internally. For dimensions 40, 80, 120 and 160, the target MI is 10, 20, 30 and 40 nats, respectively. The default dimension is 2. Earlier versions could override an explicit dimension with 2. Check the recorded input dimension before interpreting older runs.
+
+At inference, the [secant estimator](dre/estimators.py) sums interval averages weighted by their widths at the same query. The logit transform applies only to interior nodes. The tests cover full endpoint coverage, the number of network evaluations, the training derivative and bridge noise, and the dimensions and targets above.
+
 ### Command Line Interface
 
 All experiments are run through `main.py` with subparsers for different tasks:

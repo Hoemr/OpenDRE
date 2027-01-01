@@ -155,51 +155,19 @@ def get_density_ratio_fn(path_model, args, quad_step=100):
         return log_p1_p0, nfe  
 
     def secant_density_ratio_fn(score_model, x, joint=False, steps=quad_step):
+        if steps < 1:
+            raise ValueError("ISA-DRE requires at least one interval")
+        # Only warp interior nodes. Every partition must cover the full [0, 1].
+        grid = torch.linspace(0, 1, steps + 1, device=x.device)
+        interior = grid[1:-1].clamp(eps, 1 - eps)
+        grid[1:-1] = torch.sigmoid(1.5 * torch.logit(interior) + 0.2)
         batch_size = x.shape[0]
-        device = x.device
-        
-        assert steps >= 1
-        
-        if joint:
-            score_model_t = lambda t, x, l: score_model(t, x, l)[1]
-        else:
-            score_model_t = lambda t, x, l: score_model(t, x, l)
-            
-        log_p1_p0 = torch.zeros(batch_size, device=device)
-        nfe = 0
-        
-        if steps == 1:
-            # One-step estimation: t=1, l=0
-            t = torch.ones(batch_size, 1, device=device)
-            l = torch.zeros(batch_size, 1, device=device)
-            delta_u = score_model_t(t, x, l)
-            log_p1_p0 += delta_u.squeeze() * (t - l).squeeze()  # (t - l) = 1
-            nfe = 1
-        else:
-            # Multi-step case: use transformed time grid
-            ts = torch.linspace(0, 1, steps + 1, device=device) 
-            logit_t = torch.logit(ts.clamp(eps, 1 - eps))  # transform to logit space
-            ts = torch.sigmoid(logit_t * 1.5 + 0.2)  # prefer boundary area
-        
-            for i in range(steps):
-                l = ts[i].expand(batch_size, 1)
-                t = ts[i + 1].expand(batch_size, 1)
-                
-                delta_u = score_model_t(t, x, l)
-                delta_log_ratio = delta_u * (t - l)
-                
-                log_p1_p0 += delta_log_ratio.squeeze() 
-                nfe += 1
-        
-        # # boundary refinement
-        # if steps == 1:
-        #     t_mid = (ts[0] + ts[1]) / 2
-        #     u_mid = score_model(t_mid.expand(batch_size, 1), x, ts[0].expand(batch_size, 1))
-        #     correction = 0.5 * (u_mid.squeeze() - delta_u.squeeze()) * (t - l).squeeze()
-        #     log_p1_p0 += correction
-        #     nfe += 1
-        
-        return log_p1_p0.squeeze(), nfe
+        log_ratio = grid.new_zeros(batch_size)
+        for left, right in zip(grid[:-1], grid[1:]):
+            output = score_model(right.expand(batch_size, 1), x, left.expand(batch_size, 1))
+            secant = output[1] if joint else output
+            log_ratio = log_ratio + (right - left) * secant.reshape(batch_size)
+        return log_ratio, steps
     
     def kernel_density_ratio_fn(model, x, joint=False, steps=quad_step):
         density_ratios = model(x)

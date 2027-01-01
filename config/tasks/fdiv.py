@@ -104,6 +104,8 @@ def _finalize_change_point_detection(args):
 
 
 def _finalize_mutual_information(args):
+    if args.data == "diag_multi_gauss" and (args.d < 2 or args.d % 2):
+        raise ValueError("diag_multi_gauss requires a positive even --d for Gaussian pairs")
     # python main.py fdiv_estimation --method dre --subtask mutual_information --data diag_multi_gauss --decomp --K_decomp 1000 --epochs 40000 --d 160 --gpu_id 0
     # python main.py fdiv_estimation --method dre --subtask mutual_information --data half_cube_map --decomp --K_decomp 300 --epochs 10000 --d 2 --rho 0.5 --batch_size 4800 --gpu_id 0
     args.reload_interval = args.eval_freq * 5
